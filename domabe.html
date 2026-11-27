@@ -33,26 +33,47 @@ dialog{max-width:640px;width:calc(100% - 32px);border:1px solid var(--line);bord
   <div class="panel">
     <form id="f" class="form">
       <label>여권
-        <select id="passport"><option value="KR">대한민국 (KR)</option><option value="CN">중국 (CN)</option><option value="US">미국 (US)</option><option value="JP">일본 (JP)</option><option value="PH">필리핀 (PH)</option></select>
+        <select id="passport">
+          <option value="KR">대한민국 (KR)</option>
+          <option value="CN">중국 (CN)</option>
+          <option value="US">미국 (US)</option>
+          <option value="JP">일본 (JP)</option>
+          <option value="PH">필리핀 (PH)</option>
+        </select>
       </label>
-      <label>출생연도 <input id="birthYear" type="number" min="1900" max="2100" placeholder="예: 1998"></label>
-      <label>생년월일 (선택, 정확도↑) <input id="birthDate" type="date"></label>
-      <label>국가 검색 <input id="q" placeholder="예: 호주, JP"></label>
+      <label>출생연도
+        <input id="birthYear" type="number" min="1900" max="2100" placeholder="예: 1998">
+      </label>
+      <label>생년월일 (선택, 정확도↑)
+        <input id="birthDate" type="date">
+      </label>
+      <label>국가 검색
+        <input id="q" placeholder="예: 호주, JP">
+      </label>
     </form>
     <div class="hist"><b>과거 워홀 이력</b> <span id="hist"></span></div>
-    <div class="row" style="margin-top:12px"><button id="go">판정하기</button><span id="age" class="notice"></span></div>
+    <div class="row" style="margin-top:12px">
+      <button id="go">판정하기</button>
+      <span id="age" class="notice"></span>
+    </div>
     <div class="notice">규정은 변동될 수 있습니다. 신청 전 반드시 해당국 공식 공관·이민 당국에서 확인하세요.</div>
   </div>
-  <div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-tab="visa">비자·워홀</button><button role="tab" aria-selected="false" data-tab="safety">안전·현지</button></div>
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="visa">비자·워홀</button>
+    <button role="tab" aria-selected="false" data-tab="safety">안전·현지</button>
+  </div>
 </header>
+
 <main><div id="out" class="grid"></div></main>
 
-<dialog id="dlg"><div id="dlgBody"></div><div class="row" style="margin-top:12px"><button class="ghost" id="close">닫기</button></div></dialog>
+<dialog id="dlg">
+  <div id="dlgBody"></div>
+  <div class="row" style="margin-top:12px">
+    <button class="ghost" id="close">닫기</button>
+  </div>
+</dialog>
 
 <script type="module">
-// 만 나이 계산 유틸. 출생연도만 알 때는 나이가 "범위"로 나온다(생일 미상).
-
-/** 생년월일(YYYY-MM-DD)로 기준일 시점의 만 나이 */
 function fullAge(birthDate, refDate = new Date()) {
   const b = new Date(birthDate);
   if (Number.isNaN(b.getTime())) throw new Error("invalid birthDate");
@@ -62,24 +83,20 @@ function fullAge(birthDate, refDate = new Date()) {
   return age;
 }
 
-/** 출생연도만 있을 때 기준일 시점의 만 나이 범위 [min, max] */
 function ageRangeFromBirthYear(birthYear, refDate = new Date()) {
   const y = Number(birthYear);
   const cur = refDate.getUTCFullYear();
   if (!Number.isInteger(y) || y < 1900 || y > cur) throw new Error("invalid birthYear");
   const diff = cur - y;
-  // 올해 생일이 지났으면 diff, 안 지났으면 diff-1
   return { min: Math.max(0, diff - 1), max: diff };
 }
 
-// HTML 이스케이프 및 URL 검증 (사용자 입력/후기/공고 렌더링 전 필수)
 const MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" };
 
 function escapeHtml(v) {
   return String(v ?? "").replace(/[&<>"'`]/g, (c) => MAP[c]);
 }
 
-/** http(s) 외 스킴(javascript:, data: 등) 차단. 실패 시 null */
 function safeUrl(u) {
   try {
     const url = new URL(String(u));
@@ -89,7 +106,6 @@ function safeUrl(u) {
   }
 }
 
-// 후기 정렬: 시간 감쇠 + 유용성 투표, 스팸/구정보 필터.
 const DAY = 86400000;
 const HALF_LIFE_DAYS = 365;
 const SPAM_WORDS = ["카톡", "텔레그램", "대출", "토토", "bit.ly", "whatsapp.me", "수익보장"];
@@ -104,22 +120,21 @@ function detectSpam(text) {
   return flags;
 }
 
-/** review: {text, createdAt, helpful, outdated} */
 function scoreReview(review, now = new Date()) {
   const ageDays = Math.max(0, (now - new Date(review.createdAt)) / DAY);
   const decay = Math.pow(0.5, ageDays / HALF_LIFE_DAYS);
   const helpful = Math.max(0, review.helpful ?? 0);
   const outdated = Math.max(0, review.outdated ?? 0);
   const votes = helpful + outdated;
-
   const flags = detectSpam(review.text);
+
   if (votes >= 3 && outdated / votes > 0.5) flags.push("likely_outdated");
   if (ageDays > 730) flags.push("old_info");
 
-  // 투표가 없어도 최신 후기가 묻히지 않도록 기본 1점
   const raw = 1 + helpful - 1.5 * outdated;
   const score = Math.max(0, raw) * decay;
   const hidden = flags.some((f) => ["too_short", "many_links", "repeated_chars", "ad_keyword"].includes(f));
+
   return { score, flags, hidden };
 }
 
@@ -130,11 +145,8 @@ function rankReviews(reviews, now = new Date()) {
     .sort((a, b) => b.score - a.score);
 }
 
-// 국가 코드(UN 회원국 193 + VA, PS, XK, TW, HK). 이름은 Intl.DisplayNames로 생성.
 const CODES =
-  "AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA BW BR BN BG BF BI CV KH CM CA CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HU IS IN ID IR IQ IE IL IT JM JP JO KZ KE KI KP KR KW KG LA LV LB LS LR LY LI LT LU MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PA PG PY PE PH PL PT QA RO RU RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VE VN YE ZM ZW VA PS XK TW HK".split(
-    " "
-  );
+  "AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA BW BR BN BG BF BI CV KH CM CA CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HU IS IN ID IR IQ IE IL IT JM JP JO KZ KE KI KP KR KW KG LA LV LB LS LR LY LI LT LU MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PA PG PY PE PH PL PT QA RO RU RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VE VN YE ZM ZW VA PS XK TW HK".split(" ");
 
 const ALL_COUNTRY_CODES = [...new Set(CODES)];
 
@@ -146,44 +158,62 @@ function countryName(code, lang = "ko") {
   }
 }
 
-// 시드 데이터. 모든 수치는 "참고용 초기값"이며 verified:false, lastVerifiedAt:null 이다.
-// 자동 갱신 워커/관리자가 공식 출처로 확인한 뒤 verified:true + lastVerifiedAt 을 채운다.
-// ageMax 는 "신청 시점 만 나이 상한(포함)" 기준. 국가·여권별 차이가 크므로 반드시 공식 확인 필요.
-
 const seed = (o) => ({ verified: false, lastVerifiedAt: null, sourceUrl: null, ...o });
 
 const PROGRAMS = [
   seed({
-    id: "AU-417", country: "AU", type: "WH", name: "Working Holiday (subclass 417)",
+    id: "AU-417",
+    country: "AU",
+    type: "WH",
+    name: "Working Holiday (subclass 417)",
     passports: {
       KR: { ageMin: 18, ageMax: 30, maxTimes: 1 },
-      US: null, // 미국은 해당 협정 없음 → 대안 경로 안내
-      CN: null,
+      US: null,
+      CN: null
     },
-    note: "연장(2·3차)은 지정 업종 근무 요건 별도. 공식 확인 필요.",
+    note: "연장(2·3차)은 지정 업종 근무 요건 별도. 공식 확인 필요."
   }),
   seed({
-    id: "JP-WH", country: "JP", type: "WH", name: "Working Holiday",
-    passports: { KR: { ageMin: 18, ageMax: 25, maxTimes: 1 } },
-    note: "연령 상한은 협정/시기별로 달라질 수 있음. 공관 확인 필요.",
+    id: "JP-WH",
+    country: "JP",
+    type: "WH",
+    name: "Working Holiday",
+    passports: {
+      KR: { ageMin: 18, ageMax: 25, maxTimes: 1 }
+    },
+    note: "연령 상한은 협정/시기별로 달라질 수 있음. 공관 확인 필요."
   }),
   seed({
-    id: "CA-IEC-WH", country: "CA", type: "IEC", name: "International Experience Canada - Working Holiday",
-    passports: { KR: { ageMin: 18, ageMax: 35, maxTimes: 2 } },
-    note: "풀 초대/쿼터 방식. 연도별 쿼터 확인 필요.",
+    id: "CA-IEC-WH",
+    country: "CA",
+    type: "IEC",
+    name: "International Experience Canada - Working Holiday",
+    passports: {
+      KR: { ageMin: 18, ageMax: 35, maxTimes: 2 }
+    },
+    note: "풀 초대/쿼터 방식. 연도별 쿼터 확인 필요."
   }),
   seed({
-    id: "DE-WH", country: "DE", type: "WH", name: "Working Holiday",
-    passports: { KR: { ageMin: 18, ageMax: 30, maxTimes: 1 } },
+    id: "DE-WH",
+    country: "DE",
+    type: "WH",
+    name: "Working Holiday",
+    passports: {
+      KR: { ageMin: 18, ageMax: 30, maxTimes: 1 }
+    }
   }),
   seed({
-    id: "UK-YMS", country: "GB", type: "YMS", name: "Youth Mobility Scheme",
-    passports: { KR: { ageMin: 18, ageMax: 30, maxTimes: 1 } },
-    note: "쿼터/추첨 여부는 국적별로 다름. 공식 확인 필요.",
-  }),
+    id: "UK-YMS",
+    country: "GB",
+    type: "YMS",
+    name: "Youth Mobility Scheme",
+    passports: {
+      KR: { ageMin: 18, ageMax: 30, maxTimes: 1 }
+    },
+    note: "쿼터/추첨 여부는 국적별로 다름. 공식 확인 필요."
+  })
 ];
 
-/** 국가별 상세 데이터(안전·음주·긴급번호). 없는 항목은 template 이 보완한다. */
 const COUNTRY_DETAILS = {
   AU: { emergency: { police: "000", ambulance: "000", fire: "000" }, drinkingAge: 18 },
   JP: { emergency: { police: "110", ambulance: "119", fire: "119" }, drinkingAge: 20 },
@@ -192,22 +222,21 @@ const COUNTRY_DETAILS = {
   GB: { emergency: { police: "999", ambulance: "999", fire: "999" }, drinkingAge: 18 },
   TH: { emergency: { police: "191", ambulance: "1669", fire: "199" }, drinkingAge: 20 },
   VN: { emergency: { police: "113", ambulance: "115", fire: "114" }, drinkingAge: 18 },
-  PH: { emergency: { police: "911", ambulance: "911", fire: "911" }, drinkingAge: 18 },
+  PH: { emergency: { police: "911", ambulance: "911", fire: "911" }, drinkingAge: 18 }
 };
-
 
 const GENERIC_ALTERNATIVES = [
   { type: "visa-free", label: "단기 체류(무비자/ETA/전자비자) 여부 확인" },
   { type: "student", label: "어학연수·유학 비자(파트타임 허용 범위 확인)" },
   { type: "skilled", label: "취업 비자(스폰서 공고 + 학력/경력 요건)" },
-  { type: "other", label: "인턴십·자원봉사·디지털노마드 비자 등 대안 경로" },
+  { type: "other", label: "인턴십·자원봉사·디지털노마드 비자 등 대안 경로" }
 ];
 
-/** 상세 데이터가 없는 국가도 누락 없이 노출하기 위한 기본 템플릿 */
 function buildCountry(code) {
   const d = COUNTRY_DETAILS[code] ?? {};
   const programs = PROGRAMS.filter((p) => p.country === code);
   const hasDetail = Boolean(COUNTRY_DETAILS[code]) || programs.length > 0;
+
   return {
     code,
     name: countryName(code),
@@ -218,11 +247,11 @@ function buildCountry(code) {
       emergency: d.emergency ?? null,
       drinkingAge: d.drinkingAge ?? null,
       drinkingAgeNote: d.drinkingAgeNote ?? (d.drinkingAge == null ? "확인 필요" : null),
-      advisoryUrl: "https://www.0404.go.kr", // 외교부 해외안전여행(공식 확인 경로)
+      advisoryUrl: "https://www.0404.go.kr"
     },
     verified: false,
     lastVerifiedAt: null,
-    verifyNotice: "규정은 수시로 변경됩니다. 신청 전 해당국 공식 공관·이민 당국에서 반드시 확인하세요.",
+    verifyNotice: "규정은 수시로 변경됩니다. 신청 전 해당국 공식 공관·이민 당국에서 반드시 확인하세요."
   };
 }
 
@@ -230,112 +259,184 @@ function buildAllCountries() {
   return ALL_COUNTRY_CODES.map(buildCountry);
 }
 
-
-/**
- * profile: { passport:"KR", birthDate?:"YYYY-MM-DD", birthYear?:number,
- *            history:[{programId, times?}] }
- * 반환 status: "eligible" | "check" | "ineligible" | "unavailable"
- *  - check: 정보가 부족/경계라 확정 불가(생일 미상 + 연령 경계 등) 또는 데이터 미검증
- */
 function evaluateProgram(program, profile, refDate = new Date()) {
   const reasons = [];
   const rule = program.passports?.[profile.passport];
 
   if (rule === undefined || rule === null) {
-    return { programId: program.id, status: "unavailable", reasons: [{ code: "NO_AGREEMENT", msg: "해당 여권으로는 이 프로그램 협정이 없거나 확인되지 않습니다." }] };
+    return {
+      programId: program.id,
+      status: "unavailable",
+      reasons: [{ code: "NO_AGREEMENT", msg: "해당 여권으로는 이 프로그램 협정이 없거나 확인되지 않습니다." }]
+    };
   }
 
-  // --- 연령 ---
   let ageMin, ageMax;
   if (profile.birthDate) {
     ageMin = ageMax = fullAge(profile.birthDate, refDate);
   } else if (profile.birthYear != null) {
     ({ min: ageMin, max: ageMax } = ageRangeFromBirthYear(profile.birthYear, refDate));
   } else {
-    return { programId: program.id, status: "check", reasons: [{ code: "NO_BIRTH", msg: "출생연도를 입력하면 연령 요건을 판정할 수 있습니다." }] };
+    return {
+      programId: program.id,
+      status: "check",
+      reasons: [{ code: "NO_BIRTH", msg: "출생연도를 입력하면 연령 요건을 판정할 수 있습니다." }]
+    };
   }
 
   let status = "eligible";
+
   if (ageMax < rule.ageMin || ageMin > rule.ageMax) {
     status = "ineligible";
     reasons.push({
       code: ageMin > rule.ageMax ? "AGE_OVER" : "AGE_UNDER",
-      msg: `연령 요건(만 ${rule.ageMin}~${rule.ageMax}세) 불충족 (현재 만 ${ageMin === ageMax ? ageMin : `${ageMin}~${ageMax}`}세).`,
+      msg: `연령 요건(만 ${rule.ageMin}~${rule.ageMax}세) 불충족 (현재 만 ${ageMin === ageMax ? ageMin : `${ageMin}~${ageMax}`}세).`
     });
   } else if (ageMin < rule.ageMin || ageMax > rule.ageMax) {
     status = "check";
-    reasons.push({ code: "AGE_BOUNDARY", msg: "생일에 따라 연령 요건 충족 여부가 갈립니다. 생년월일을 입력해 주세요." });
+    reasons.push({
+      code: "AGE_BOUNDARY",
+      msg: "생일에 따라 연령 요건 충족 여부가 갈립니다. 생년월일을 입력해 주세요."
+    });
   } else if (profile.birthDate && ageMax === rule.ageMax) {
-    reasons.push({ code: "AGE_LAST_YEAR", msg: "연령 상한에 도달했습니다. 다음 생일 전까지 신청해야 합니다(신청·입국 기준일은 공식 확인)." });
+    reasons.push({
+      code: "AGE_LAST_YEAR",
+      msg: "연령 상한에 도달했습니다. 다음 생일 전까지 신청해야 합니다(신청·입국 기준일은 공식 확인)."
+    });
   }
 
-  // --- 과거 이력 ---
   const used = (profile.history ?? [])
     .filter((h) => h.programId === program.id)
     .reduce((n, h) => n + (h.times ?? 1), 0);
+
   if (rule.maxTimes != null && used >= rule.maxTimes) {
     status = "ineligible";
-    reasons.push({ code: "REPEAT_LIMIT", msg: `이 프로그램은 최대 ${rule.maxTimes}회까지이며 이미 ${used}회 이용했습니다.` });
+    reasons.push({
+      code: "REPEAT_LIMIT",
+      msg: `이 프로그램은 최대 ${rule.maxTimes}회까지이며 이미 ${used}회 이용했습니다.`
+    });
   }
 
-  // --- 데이터 신선도 ---
   if (!program.verified && status !== "ineligible") {
     if (status === "eligible") status = "check";
-    reasons.push({ code: "UNVERIFIED", msg: "이 규정은 최근 공식 검증 전입니다. 공관에서 확인이 필요합니다." });
+    reasons.push({
+      code: "UNVERIFIED",
+      msg: "이 규정은 최근 공식 검증 전입니다. 공관에서 확인이 필요합니다."
+    });
   }
 
-  return { programId: program.id, status, reasons, lastVerifiedAt: program.lastVerifiedAt };
+  return {
+    programId: program.id,
+    status,
+    reasons,
+    lastVerifiedAt: program.lastVerifiedAt
+  };
 }
 
 function evaluateCountry(country, profile, refDate = new Date()) {
   const results = country.programs.map((p) => evaluateProgram(p, profile, refDate));
   const anyOk = results.some((r) => r.status === "eligible" || r.status === "check");
+
   return {
     code: country.code,
     name: country.name,
     results,
-    // 워홀 불가/해당 없음이면 대안 경로를 함께 제시
     showAlternatives: !anyOk,
-    alternatives: !anyOk ? country.alternatives : [],
+    alternatives: !anyOk ? country.alternatives : []
   };
 }
-
-
 
 const esc = escapeHtml;
 const $ = (id) => document.getElementById(id);
 const LABEL = { eligible: "지원 가능", check: "확인 필요", ineligible: "불가", unavailable: "해당 없음" };
-let COUNTRIES = [], tab = "visa", online = true;
+let COUNTRIES = [], tab = "visa";
+
 const store = {
-  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  get(k, d) {
+    try { return JSON.parse(localStorage.getItem(k)) ?? d; }
+    catch { return d; }
+  },
+  set(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); }
+    catch {}
+  }
 };
-const voterId = (() => { let v = store.get("voter"); if (!v) { v = crypto.randomUUID(); store.set("voter", v); } return v; })();
 
+const voterId = (() => {
+  let v = store.get("voter");
+  if (!v) {
+    v = crypto.randomUUID();
+    store.set("voter", v);
+  }
+  return v;
+})();
 
-const _rv=[];let _id=1;
-async function api(path,opt){
-  const b=opt?.body?JSON.parse(opt.body):{};const m=(opt?.method||"GET");
-  if(path==="/countries")return [];
-  if(path==="/evaluate")return buildAllCountries().map(c=>evaluateCountry(c,b.profile));
-  if(path.startsWith("/reviews/")&&path.endsWith("/vote")){const r=_rv.find(x=>x.id===+path.split("/")[2]);if(!r)throw{status:404};r[b.vote]++;return{}}
-  if(path.startsWith("/reviews/"))return rankReviews(_rv.filter(r=>r.code===path.split("/")[2]));
-  if(path==="/reviews"&&m==="POST"){const f=detectSpam(b.text);if(f.length)throw{status:422};_rv.push({id:_id++,code:b.code,text:b.text.trim(),createdAt:new Date().toISOString(),helpful:0,outdated:0});return{}}
+const _rv = [];
+let _id = 1;
+
+async function api(path, opt) {
+  const b = opt?.body ? JSON.parse(opt.body) : {};
+  const m = opt?.method || "GET";
+
+  if (path === "/countries") return [];
+  if (path === "/evaluate") return buildAllCountries().map((c) => evaluateCountry(c, b.profile));
+
+  if (path.startsWith("/reviews/") && path.endsWith("/vote")) {
+    const r = _rv.find((x) => x.id === +path.split("/")[2]);
+    if (!r) throw { status: 404 };
+    r[b.vote]++;
+    return {};
+  }
+
+  if (path.startsWith("/reviews/")) {
+    return rankReviews(_rv.filter((r) => r.code === path.split("/")[2]));
+  }
+
+  if (path === "/reviews" && m === "POST") {
+    const f = detectSpam(b.text);
+    if (f.length) throw { status: 422 };
+
+    _rv.push({
+      id: _id++,
+      code: b.code,
+      text: b.text.trim(),
+      createdAt: new Date().toISOString(),
+      helpful: 0,
+      outdated: 0
+    });
+    return {};
+  }
 }
 
 async function loadCountries() {
-  try { await api("/countries"); COUNTRIES = buildAllCountries(); online = true; }
-  catch { COUNTRIES = buildAllCountries(); online = false; } // API 미연결 폴백
+  try {
+    await api("/countries");
+    COUNTRIES = buildAllCountries();
+  } catch {
+    COUNTRIES = buildAllCountries();
+  }
 }
 
 const programIds = [...new Set(buildAllCountries().flatMap((c) => c.programs.map((p) => p.id)))];
+
 function renderHist() {
   const saved = store.get("history", []);
-  $("hist").innerHTML = programIds.map((id) => `<label><input type="checkbox" value="${esc(id)}" ${saved.includes(id) ? "checked" : ""}>${esc(id)}</label>`).join("") || "없음";
+
+  $("hist").innerHTML = programIds.map((id) =>
+    `<label>
+      <input type="checkbox" value="${esc(id)}" ${saved.includes(id) ? "checked" : ""}>
+      ${esc(id)}
+    </label>`
+  ).join("") || "없음";
 }
 
 function profile() {
-  const p = { passport: $("passport").value, history: [...$("hist").querySelectorAll("input:checked")].map((i) => ({ programId: i.value })) };
+  const p = {
+    passport: $("passport").value,
+    history: [...$("hist").querySelectorAll("input:checked")]
+      .map((i) => ({ programId: i.value }))
+  };
+
   if ($("birthDate").value) p.birthDate = $("birthDate").value;
   if ($("birthYear").value) p.birthYear = +$("birthYear").value;
   return p;
@@ -344,72 +445,202 @@ function profile() {
 function ageText(p) {
   try {
     if (p.birthDate) return `만 ${fullAge(p.birthDate)}세`;
-    if (p.birthYear) { const r = ageRangeFromBirthYear(p.birthYear); return r.min === r.max ? `만 ${r.min}세` : `만 ${r.min}~${r.max}세`; }
+
+    if (p.birthYear) {
+      const r = ageRangeFromBirthYear(p.birthYear);
+      return r.min === r.max ? `만 ${r.min}세` : `만 ${r.min}~${r.max}세`;
+    }
   } catch {}
+
   return "";
 }
 
-function card(c, ev, p) {
+function card(c, ev) {
   if (tab === "safety") {
-    const s = c.safety, e = s.emergency;
-    return `<div class="card"><h3>${esc(c.name)}</h3>
-      <div>긴급번호: ${e ? `경찰 ${esc(e.police)} · 구급 ${esc(e.ambulance)} · 소방 ${esc(e.fire)}` : "확인 필요"}</div>
-      <div>법적 음주연령: ${s.drinkingAge ?? "확인 필요"}${s.drinkingAgeNote ? ` <small>(${esc(s.drinkingAgeNote)})</small>` : ""}</div>
-      <div class="notice">${c.lastVerifiedAt ? `최종 검증일 ${esc(c.lastVerifiedAt)}` : "검증 전 정보 · 공식 확인 필요"}</div>
-      <div class="row" style="margin-top:8px"><a href="${esc(s.advisoryUrl)}" target="_blank" rel="noopener noreferrer">여행경보(공식)</a><button class="ghost" data-rv="${esc(c.code)}">현장 후기</button></div></div>`;
+    const s = c.safety;
+    const e = s.emergency;
+
+    return `
+      <div class="card">
+        <h3>${esc(c.name)}</h3>
+        <div>긴급번호: ${e ? `경찰 ${esc(e.police)} · 구급 ${esc(e.ambulance)} · 소방 ${esc(e.fire)}` : "확인 필요"}</div>
+        <div>법적 음주연령: ${s.drinkingAge ?? "확인 필요"}${s.drinkingAgeNote ? ` <small>(${esc(s.drinkingAgeNote)})</small>` : ""}</div>
+        <div class="notice">${c.lastVerifiedAt ? `최종 검증일 ${esc(c.lastVerifiedAt)}` : "검증 전 정보 · 공식 확인 필요"}</div>
+        <div class="row" style="margin-top:8px">
+          <a href="${esc(safeUrl(s.advisoryUrl) || "#")}" target="_blank" rel="noopener noreferrer">여행경보(공식)</a>
+          <button class="ghost" data-rv="${esc(c.code)}">현장 후기</button>
+        </div>
+      </div>`;
   }
+
   const res = ev?.results ?? [];
   const body = res.length
-    ? res.map((r) => { const prog = c.programs.find((x) => x.id === r.programId);
-        return `<div><b>${esc(prog?.name ?? r.programId)}</b> <span class="badge ${r.status}">${LABEL[r.status]}</span>
-        <ul>${r.reasons.map((x) => `<li>${esc(x.msg)}</li>`).join("")}</ul></div>`; }).join("")
+    ? res.map((r) => {
+        const prog = c.programs.find((x) => x.id === r.programId);
+
+        return `
+          <div>
+            <b>${esc(prog?.name ?? r.programId)}</b>
+            <span class="badge ${r.status}">${LABEL[r.status]}</span>
+            <ul>${r.reasons.map((x) => `<li>${esc(x.msg)}</li>`).join("")}</ul>
+          </div>`;
+      }).join("")
     : `<div class="notice">상세 워홀 데이터 준비 중 (기본 템플릿)</div>`;
-  const alts = ev?.showAlternatives ? `<div class="notice"><b>대안 경로</b><ul>${ev.alternatives.map((a) => `<li>${esc(a.label)}</li>`).join("")}</ul></div>` : "";
-  return `<div class="card"><h3>${esc(c.name)}</h3>${body}${alts}
-    <div class="notice">${c.lastVerifiedAt ? `최종 검증일 ${esc(c.lastVerifiedAt)}` : "검증 전 정보 · 공식 공관 확인 필요"}</div>
-    <div class="row" style="margin-top:8px"><button class="ghost" data-rv="${esc(c.code)}">현장 후기</button></div></div>`;
+
+  const alts = ev?.showAlternatives
+    ? `<div class="notice"><b>대안 경로</b><ul>${ev.alternatives.map((a) => `<li>${esc(a.label)}</li>`).join("")}</ul></div>`
+    : "";
+
+  return `
+    <div class="card">
+      <h3>${esc(c.name)}</h3>
+      ${body}${alts}
+      <div class="notice">${c.lastVerifiedAt ? `최종 검증일 ${esc(c.lastVerifiedAt)}` : "검증 전 정보 · 공식 공관 확인 필요"}</div>
+      <div class="row" style="margin-top:8px">
+        <button class="ghost" data-rv="${esc(c.code)}">현장 후기</button>
+      </div>
+    </div>`;
 }
 
 async function render() {
   const p = profile();
-  store.set("profile", { passport: p.passport, birthYear: p.birthYear ?? "", birthDate: p.birthDate ?? "" });
+
+  store.set("profile", {
+    passport: p.passport,
+    birthYear: p.birthYear ?? "",
+    birthDate: p.birthDate ?? ""
+  });
   store.set("history", p.history.map((h) => h.programId));
-  $("age").textContent = ageText(p) && `현재 ${ageText(p)}`;
+
+  $("age").textContent = ageText(p) ? `현재 ${ageText(p)}` : "";
+
   const q = $("q").value.trim().toLowerCase();
-  const list = COUNTRIES.filter((c) => !q || c.name.toLowerCase().includes(q) || c.code.toLowerCase() === q);
+  const list = COUNTRIES.filter((c) =>
+    !q || c.name.toLowerCase().includes(q) || c.code.toLowerCase() === q
+  );
+
   let evs = new Map();
+
   if ((p.birthYear || p.birthDate) && tab === "visa") {
-    try { (await api("/evaluate", { method: "POST", body: JSON.stringify({ profile: p }) })).forEach((e) => evs.set(e.code, e)); }
-    catch { list.forEach((c) => evs.set(c.code, evaluateCountry(c, p))); } // 오프라인 폴백
+    try {
+      const evaluations = await api("/evaluate", {
+        method: "POST",
+        body: JSON.stringify({ profile: p })
+      });
+      evaluations.forEach((e) => evs.set(e.code, e));
+    } catch {
+      list.forEach((c) => evs.set(c.code, evaluateCountry(c, p)));
+    }
   }
-  // 정렬: 지원 가능 > 확인 필요 > 나머지, 상세 데이터 있는 국가 우선
-  const rank = (c) => { const r = evs.get(c.code)?.results ?? []; return r.some((x) => x.status === "eligible") ? 0 : r.some((x) => x.status === "check") ? 1 : c.isTemplate ? 3 : 2; };
-  list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "ko"));
-  $("out").innerHTML = list.map((c) => card(c, evs.get(c.code), p)).join("");
+
+  const rank = (c) => {
+    const r = evs.get(c.code)?.results ?? [];
+
+    if (r.some((x) => x.status === "eligible")) return 0;
+    if (r.some((x) => x.status === "check")) return 1;
+    return c.isTemplate ? 3 : 2;
+  };
+
+  list.sort((a, b) =>
+    rank(a) - rank(b) || a.name.localeCompare(b.name, "ko")
+  );
+
+  $("out").innerHTML = list.map((c) =>
+    card(c, evs.get(c.code), p)
+  ).join("");
 }
 
 async function openReviews(code) {
   const name = COUNTRIES.find((c) => c.code === code)?.name ?? code;
   let list = [];
-  try { list = await api("/reviews/" + code); } catch {}
-  $("dlgBody").innerHTML = `<h3>${esc(name)} 현장 후기</h3>
-    ${list.map((r) => `<div class="rv"><div>${esc(r.text)}</div><small>${esc(r.createdAt.slice(0, 10))}${r.flags.includes("old_info") ? " · ⚠ 오래된 정보" : ""}${r.flags.includes("likely_outdated") ? " · ⚠ 현재와 다를 수 있음" : ""}</small>
-      <div class="row"><button class="ghost" data-v="helpful" data-id="${r.id}">도움됨 ${r.helpful}</button><button class="ghost" data-v="outdated" data-id="${r.id}">현재와 다름 ${r.outdated}</button></div></div>`).join("") || "<p class='notice'>아직 후기가 없습니다.</p>"}
-    <div class="rv"><textarea id="rvText" rows="3" style="width:100%" maxlength="4000" placeholder="방문 시기와 함께 후기를 남겨주세요 (광고·링크 금지)"></textarea>
-    <div class="row"><button id="rvSend" data-code="${esc(code)}">등록</button><span id="rvMsg" class="notice"></span></div></div>`;
+
+  try {
+    list = await api("/reviews/" + code);
+  } catch {}
+
+  $("dlgBody").innerHTML = `
+    <h3>${esc(name)} 현장 후기</h3>
+    ${list.map((r) => `
+      <div class="rv">
+        <div>${esc(r.text)}</div>
+        <small>
+          ${esc(r.createdAt.slice(0, 10))}
+          ${r.flags.includes("old_info") ? " · ⚠ 오래된 정보" : ""}
+          ${r.flags.includes("likely_outdated") ? " · ⚠ 현재와 다를 수 있음" : ""}
+        </small>
+        <div class="row">
+          <button class="ghost" data-v="helpful" data-id="${r.id}">
+            도움됨 ${r.helpful}
+          </button>
+          <button class="ghost" data-v="outdated" data-id="${r.id}">
+            현재와 다름 ${r.outdated}
+          </button>
+        </div>
+      </div>
+    `).join("") || "<p class='notice'>아직 후기가 없습니다.</p>"}
+    <div class="rv">
+      <textarea
+        id="rvText"
+        rows="3"
+        style="width:100%"
+        maxlength="4000"
+        placeholder="방문 시기와 함께 후기를 남겨주세요 (광고·링크 금지)"
+      ></textarea>
+      <div class="row">
+        <button id="rvSend" data-code="${esc(code)}">등록</button>
+        <span id="rvMsg" class="notice"></span>
+      </div>
+    </div>
+  `;
+
   $("dlg").showModal();
 }
 
 document.addEventListener("click", async (e) => {
   const t = e.target;
+
   if (t.dataset.rv) return openReviews(t.dataset.rv);
-  if (t.dataset.tab) { tab = t.dataset.tab; document.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-selected", b === t)); return render(); }
-  if (t.dataset.v) { try { await api(`/reviews/${t.dataset.id}/vote`, { method: "POST", body: JSON.stringify({ vote: t.dataset.v, voterId }) }); } catch {} return; }
+
+  if (t.dataset.tab) {
+    tab = t.dataset.tab;
+    document.querySelectorAll("[data-tab]").forEach((b) =>
+      b.setAttribute("aria-selected", b === t)
+    );
+    return render();
+  }
+
+  if (t.dataset.v) {
+    try {
+      await api(`/reviews/${t.dataset.id}/vote`, {
+        method: "POST",
+        body: JSON.stringify({ vote: t.dataset.v, voterId })
+      });
+    } catch {}
+    return openReviews(
+      [...document.querySelectorAll("[data-rv]")]
+        .find((b) => b.closest("dialog"))?.dataset.rv
+    );
+  }
+
   if (t.id === "rvSend") {
-    try { await api("/reviews", { method: "POST", body: JSON.stringify({ code: t.dataset.code, text: $("rvText").value }) }); openReviews(t.dataset.code); }
-    catch (er) { $("rvMsg").textContent = er.status === 422 ? "등록할 수 없는 내용입니다(너무 짧거나 광고/링크 포함)." : "서버에 연결할 수 없습니다."; }
+    try {
+      await api("/reviews", {
+        method: "POST",
+        body: JSON.stringify({
+          code: t.dataset.code,
+          text: $("rvText").value
+        })
+      });
+      openReviews(t.dataset.code);
+    } catch (er) {
+      $("rvMsg").textContent =
+        er.status === 422
+          ? "등록할 수 없는 내용입니다(너울 짧거나 광고/링크 포함)."
+          : "서버에 연결할 수 없습니다.";
+    }
   }
 });
+
 $("close").onclick = () => $("dlg").close();
 $("go").onclick = render;
 $("q").oninput = render;
@@ -419,6 +650,7 @@ const saved = store.get("profile", {});
 if (saved.passport) $("passport").value = saved.passport;
 if (saved.birthYear) $("birthYear").value = saved.birthYear;
 if (saved.birthDate) $("birthDate").value = saved.birthDate;
+
 renderHist();
 await loadCountries();
 render();
